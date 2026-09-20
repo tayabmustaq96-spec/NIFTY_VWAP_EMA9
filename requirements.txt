@@ -1,0 +1,7 @@
+flask
+requests
+pyotp
+smartapi-python
+gunicorn
+logzero
+websocket-client

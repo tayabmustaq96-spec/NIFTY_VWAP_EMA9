@@ -85,10 +85,10 @@ TARGET_POINTS = 12.0   # strategy spec: 10-15 index points, from entry spot
 SL_POINTS     = 6.0    # strategy spec: 5-7 index points off the trigger candle's low/high
 
 # ─── Config ─────────────────────────────────────────────
-API_KEY       = "eNHovI1S"
-CLIENT_ID     = "AAAF011716"
-MPIN          = "6363"
-TOTP_SECRET   = "N5IMTILX2ORMVFMY6AB7DEXXQY"
+API_KEY     = "S3rHAybK"
+CLIENT_ID   = "T28863"
+MPIN        = "7834"
+TOTP_SECRET = "SIPKSLQNOXJRI25GNU3WBU4OD4"
 
 LOT_SIZE    = 65
 CAPITAL     = 100000

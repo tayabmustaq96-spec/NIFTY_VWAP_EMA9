@@ -1258,4 +1258,4 @@ threading.Thread(target=sws.connect, daemon=True).start()
 threading.Thread(target=auto_start_scheduler, daemon=True).start()
 
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
-app.run(host="0.0.0.0", port=30000)
+app.run(host="0.0.0.0", port=10000)

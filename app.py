@@ -91,8 +91,8 @@ MPIN        = "7834"
 TOTP_SECRET = "SIPKSLQNOXJRI25GNU3WBU4OD4"
 
 LOT_SIZE    = 65
-CAPITAL     = 100000
-expiry_date = "22SEP26"   # ← update each week
+CAPITAL     = 200000
+expiry_date = "29SEP26"   # ← update each week
 
 # ── Premium filters ──────────────────────────────────────
 MIN_PREMIUM        = 30

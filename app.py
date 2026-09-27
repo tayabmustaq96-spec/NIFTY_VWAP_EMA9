@@ -81,8 +81,8 @@ SIGNAL_VALID_CANDLES  = 2      # a fired signal stays tradeable for this many cl
 ENABLE_RSI_FILTER     = True   # skip bullish rejection if RSI>=65, bearish if RSI<=35
 
 # ── Target/SL — tracked on the live NIFTY SPOT price (see header note) ───
-TARGET_POINTS = 10.0   # strategy spec: 10-15 index points, from entry spot
-SL_POINTS     = 6.0    # strategy spec: 5-7 index points off the trigger candle's low/high
+TARGET_POINTS = 2.0   # strategy spec: 10-15 index points, from entry spot
+SL_POINTS     = 0.5    # strategy spec: 5-7 index points off the trigger candle's low/high
 
 # ─── Config ─────────────────────────────────────────────
 API_KEY     = "S3rHAybK"
@@ -96,7 +96,7 @@ expiry_date = "29SEP26"   # ← update each week
 
 # ── Premium filters ──────────────────────────────────────
 MIN_PREMIUM        = 30
-MAX_PREMIUM        = 200
+MAX_PREMIUM        = 100
 MIN_PREMIUM_EXPIRY = 15
 MAX_PREMIUM_EXPIRY = 80
 

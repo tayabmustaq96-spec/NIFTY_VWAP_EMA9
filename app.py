@@ -82,7 +82,7 @@ ENABLE_RSI_FILTER     = True   # skip bullish rejection if RSI>=65, bearish if R
 
 # ── Target/SL — tracked on the live NIFTY SPOT price (see header note) ───
 TARGET_POINTS = 2.0   # strategy spec: 10-15 index points, from entry spot
-SL_POINTS     = 0.5    # strategy spec: 5-7 index points off the trigger candle's low/high
+SL_POINTS     = 1    # strategy spec: 5-7 index points off the trigger candle's low/high
 
 # ─── Config ─────────────────────────────────────────────
 API_KEY     = "S3rHAybK"
@@ -97,7 +97,7 @@ expiry_date = "29SEP26"   # ← update each week
 # ── Premium filters ──────────────────────────────────────
 MIN_PREMIUM        = 30
 MAX_PREMIUM        = 100
-MIN_PREMIUM_EXPIRY = 15
+MIN_PREMIUM_EXPIRY = 30
 MAX_PREMIUM_EXPIRY = 80
 
 MAX_DAILY_LOSS   = -3000
@@ -603,14 +603,21 @@ def check_pa_signal(token):
     # Target: entry_spot ± TARGET_POINTS. SL: anchored to the trigger
     # candle's low/high ± SL_POINTS (falls back to entry_spot ± sl if the
     # trigger candle wasn't captured for some reason).
+    # if direction == "CE":
+    #     target_spot = round(entry_spot + params["target"], 2)
+    #     trig_low    = sig.get("trigger_low")
+    #     sl_spot     = round((trig_low - SL_POINTS) if trig_low is not None else (entry_spot - params["sl"]), 2)
+    # else:
+    #     target_spot = round(entry_spot - params["target"], 2)
+    #     trig_high   = sig.get("trigger_high")
+    #     sl_spot     = round((trig_high + SL_POINTS) if trig_high is not None else (entry_spot + params["sl"]), 2)
+
     if direction == "CE":
         target_spot = round(entry_spot + params["target"], 2)
-        trig_low    = sig.get("trigger_low")
-        sl_spot     = round((trig_low - SL_POINTS) if trig_low is not None else (entry_spot - params["sl"]), 2)
+        sl_spot     = round(entry_spot - SL_POINTS, 2)
     else:
         target_spot = round(entry_spot - params["target"], 2)
-        trig_high   = sig.get("trigger_high")
-        sl_spot     = round((trig_high + SL_POINTS) if trig_high is not None else (entry_spot + params["sl"]), 2)
+        sl_spot     = round(entry_spot + SL_POINTS, 2)
 
     expiry_tag = " [EXPIRY]" if is_expiry_day() else ""
     log(f"✅ [PA{expiry_tag}] SIGNAL → {symbol} | pattern={sig['pattern']} | LTP={ltp:.2f} | "

@@ -81,8 +81,9 @@ SIGNAL_VALID_CANDLES  = 2      # a fired signal stays tradeable for this many cl
 ENABLE_RSI_FILTER     = True   # skip bullish rejection if RSI>=65, bearish if RSI<=35
 
 # ── Target/SL — tracked on the live NIFTY SPOT price (see header note) ───
-TARGET_POINTS = 2.0   # strategy spec: 10-15 index points, from entry spot
-SL_POINTS     = 1    # strategy spec: 5-7 index points off the trigger candle's low/high
+TARGET_POINTS = 10.0  # NIFTY index points from entry spot
+SL_POINTS     = 5.0   # NIFTY index points from entry spot
+TRAIL_POINTS  = 2.0   # after target hit, SL trails this many NIFTY points behind spot
 
 # ─── Config ─────────────────────────────────────────────
 API_KEY     = "S3rHAybK"
@@ -92,7 +93,7 @@ TOTP_SECRET = "SIPKSLQNOXJRI25GNU3WBU4OD4"
 
 LOT_SIZE    = 65
 CAPITAL     = 200000
-expiry_date = "29SEP26"   # ← update each week
+expiry_date = "06OCT26"   # ← update each week
 
 # ── Premium filters ──────────────────────────────────────
 MIN_PREMIUM        = 30
@@ -101,14 +102,14 @@ MIN_PREMIUM_EXPIRY = 30
 MAX_PREMIUM_EXPIRY = 80
 
 MAX_DAILY_LOSS   = -3000
-MAX_DAILY_PROFIT = 12000
+MAX_DAILY_PROFIT = 8000
 MAX_TRADES_DAY   = 8
-COOLDOWN_MINS    = 5
+COOLDOWN_MINS    = 3
 OTM_LEVELS       = 10
 STRIKE_STEP      = 50
 
-TRADE_WINDOW_START = datetime.time(13, 30)
-TRADE_WINDOW_END   = datetime.time(14, 30)
+TRADE_WINDOW_START = datetime.time(9, 45)
+TRADE_WINDOW_END   = datetime.time(15, 15)
 EOD_EXIT            = datetime.time(15, 15)
 
 PAPER_MODE = True
@@ -540,8 +541,8 @@ def get_trade_params_atr(option_token):
     sl     = round(SL_POINTS, 2)
     return {
         "target": target, "sl": sl, "atr": "fixed",
-        "trail": round(target * 0.4, 2),
-        "trail_tight": round(target * 0.25, 2),
+        "trail": TRAIL_POINTS,
+        "trail_tight": TRAIL_POINTS,
         "trail_tight_at": round(target * 0.6, 2),
     }
 
@@ -561,12 +562,10 @@ def shared_filters(token, symbol, direction):
     if not in_trade_window():
         return False
 
+    # Option premium must be ABOVE its VWAP for both CE and PE (we are buying)
     opt_vwap = get_vwap(token)
-    if opt_vwap:
-        if direction == "CE" and ltp <= opt_vwap:
-            return False
-        if direction == "PE" and ltp >= opt_vwap:
-            return False
+    if opt_vwap and ltp <= opt_vwap:
+        return False
 
     return True
 
@@ -673,6 +672,7 @@ def trade_manager(signal):
     qty          = num_lots * LOT_SIZE
 
     trailing_sl_spot   = sl_spot
+    last_logged_step   = 0           # whole points of locked profit already logged
     target_hit         = False
     peak_profit_spot    = 0.0
     breakeven_active    = False
@@ -725,6 +725,17 @@ def trade_manager(signal):
             breakeven_active = True
             trailing_sl_spot = entry_spot
             log(f"🛡️ BREAKEVEN → Spot SL moved to entry {entry_spot:.2f} (profit +{profit_spot:.2f} pts)")
+
+        # After breakeven, before target: SL follows price point-for-point.
+        # e.g. profit +6 → SL entry+1, profit +7 → SL entry+2 ... until target hit.
+        if breakeven_active and not target_hit:
+            locked  = profit_spot - breakeven_trigger
+            step_sl = round(entry_spot + sign * locked, 2)
+            if (sign == 1 and step_sl > trailing_sl_spot) or (sign == -1 and step_sl < trailing_sl_spot):
+                trailing_sl_spot = step_sl
+                if int(locked) > last_logged_step:
+                    last_logged_step = int(locked)
+                    log(f"🔼 STEP SL → Spot SL {trailing_sl_spot:.2f} (entry {'+' if sign == 1 else '-'}{locked:.2f} pts)")
 
         if not target_hit and profit_spot >= params["target"]:
             target_hit = True
@@ -1127,7 +1138,7 @@ HTML_TEMPLATE = """
 <body>
 <div class="patch-banner">
  📐 <strong>VWAP + 9EMA Pullback/Rejection Bot v1.0</strong> — 3-min candles | VWAP context + 9EMA pullback + rejection candle |
- RSI(14) exhaustion filter (OB≥65 / OS≤35) | window 9:20–15:10
+ RSI(14) exhaustion filter (OB≥65 / OS≤35) | window 9:45–15:15
 </div>
 
 <div class="header">
@@ -1171,11 +1182,11 @@ HTML_TEMPLATE = """
 
    <div class="card">
      <div class="card-title">Trade Sizing (fixed points)</div>
-     <div class="stat-row"><span class="stat-key">Target</span><span class="stat-val">{{ target_pts }} pts (premium)</span></div>
-     <div class="stat-row"><span class="stat-key">Stop Loss</span><span class="stat-val">{{ sl_pts }} pts (premium)</span></div>
+     <div class="stat-row"><span class="stat-key">Target</span><span class="stat-val">{{ target_pts }} pts (NIFTY)</span></div>
+     <div class="stat-row"><span class="stat-key">Stop Loss</span><span class="stat-val">{{ sl_pts }} pts (NIFTY)</span></div>
      <div class="stat-row"><span class="stat-key">EMA Period</span><span class="stat-val">{{ ema_period }}</span></div>
      <div class="stat-row"><span class="stat-key">Breakeven</span><span class="stat-val" style="color:#5eead4">50% of target</span></div>
-     <div class="stat-row"><span class="stat-key">Window</span><span class="stat-val">9:20 – 15:10</span></div>
+     <div class="stat-row"><span class="stat-key">Window</span><span class="stat-val">9:45 – 15:15</span></div>
      <div class="stat-row"><span class="stat-key">EOD Exit</span><span class="stat-val">15:15</span></div>
      <div class="stat-row"><span class="stat-key">Max Loss/Profit</span><span class="stat-val"><span class="stat-red">₹4,000</span> / <span class="stat-green">₹12,000</span></span></div>
    </div>

@@ -93,7 +93,7 @@ TOTP_SECRET = "SIPKSLQNOXJRI25GNU3WBU4OD4"
 
 LOT_SIZE    = 65
 CAPITAL     = 100000
-expiry_date = "06OCT26"   # ← update each week
+expiry_date = "13OCT26"   # ← update each week
 
 # ── Premium filters ──────────────────────────────────────
 MIN_PREMIUM        = 30
@@ -112,7 +112,7 @@ TRADE_WINDOW_START = datetime.time(9, 45)
 TRADE_WINDOW_END   = datetime.time(15, 15)
 EOD_EXIT            = datetime.time(15, 15)
 
-PAPER_MODE = True
+PAPER_MODE = False
 trade_lock = threading.Lock()
 
 

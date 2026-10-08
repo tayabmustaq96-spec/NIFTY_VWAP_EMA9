@@ -349,7 +349,7 @@ def auto_start_scheduler():
         # if now.weekday() != 1:
         #     time.sleep(60)
         #     continue
-        if now.weekday() in (5, 6):
+        if now.weekday() in (0, 5, 6):
             time.sleep(60)
             continue
         if now.hour == 9 and now.minute == 17:

@@ -112,7 +112,7 @@ TRADE_WINDOW_START = datetime.time(9, 45)
 TRADE_WINDOW_END   = datetime.time(15, 15)
 EOD_EXIT            = datetime.time(15, 15)
 
-PAPER_MODE = False
+PAPER_MODE = True
 trade_lock = threading.Lock()
 
 

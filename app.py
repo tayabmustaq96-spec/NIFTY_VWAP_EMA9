@@ -45,6 +45,7 @@ app = Flask(__name__)
 DASHBOARD_PIN   = os.environ.get("DASHBOARD_PIN", "7268")
 PIN_MAX_TRIES   = 5          # wrong attempts before lockout
 PIN_LOCKOUT_SEC = 60         # lockout duration
+IDLE_TIMEOUT_SEC = 300       # auto-lock after 5 min with no mouse/scroll/keys/touch
 app.secret_key  = secrets.token_hex(32)   # new key each restart → PIN asked again after restart
 # Own cookie name so this bot and your other bots on the same IP don't log each other out
 app.config["SESSION_COOKIE_NAME"] = "vwap_ema9_bot_session"
@@ -934,11 +935,22 @@ def require_pin():
     if request.endpoint == "unlock":
         return None
     if web_session.get("unlocked"):
-        return None
+        now = time.time()
+        if now - web_session.get("last_active", 0) <= IDLE_TIMEOUT_SEC:
+            # Real activity (page open, buttons, /ping from mouse/scroll/keys) resets the timer.
+            # The dashboard's auto-refresh (/data) and the idle check reload do not.
+            if request.path != "/data" and not request.args.get("idle"):
+                web_session["last_active"] = now
+            return None
+        web_session.clear()
+        web_session["idle_locked"] = True
+        log(f"🔒 Dashboard auto-locked after {IDLE_TIMEOUT_SEC // 60} min of inactivity")
     if request.path == "/data":
         return jsonify({"locked": True}), 401
     if request.method == "POST":
         return redirect("/")
+    if web_session.pop("idle_locked", False):
+        return pin_page(f"Locked after {IDLE_TIMEOUT_SEC // 60} min of inactivity")
     return pin_page()
 
 
@@ -952,6 +964,7 @@ def unlock():
         pin_fails["count"] = 0
         web_session.clear()
         web_session["unlocked"] = True
+        web_session["last_active"] = time.time()
         log(f"🔓 Dashboard unlocked from {request.remote_addr}")
         return redirect("/")
     pin_fails["count"] += 1
@@ -961,6 +974,11 @@ def unlock():
         pin_fails["until"] = now + PIN_LOCKOUT_SEC
         return pin_page(f"Too many attempts — locked for {PIN_LOCKOUT_SEC}s")
     return pin_page("Wrong PIN")
+
+
+@app.route("/ping", methods=["POST"])
+def ping():
+    return ("", 204)          # activity heartbeat — require_pin() already reset the idle timer
 
 
 @app.route("/lock", methods=["POST"])
@@ -1357,9 +1375,31 @@ HTML_TEMPLATE = """
    </div>
  </div>
 </div>
+
+<script>
+/* Inactivity lock: mouse, scroll, keys, touch keep the dashboard unlocked.
+   The auto-refresh does NOT count. After IDLE_TIMEOUT_SEC with no activity → PIN screen. */
+(function(){
+  var IDLE_MS=__IDLE_MS__, last=Date.now(), lastPing=Date.now();
+  function act(){
+    last=Date.now();
+    if(last-lastPing>10000){            /* tell the server you're active, at most every 10s */
+      lastPing=last;
+      fetch('/ping',{method:'POST'}).then(function(r){if(r.status===401||r.redirected)location.replace('/?idle=1')}).catch(function(){});
+    }
+  }
+  ['mousemove','mousedown','keydown','scroll','wheel','touchstart','touchmove','click'].forEach(function(ev){
+    window.addEventListener(ev,act,{passive:true,capture:true});
+  });
+  function check(){if(Date.now()-last>=IDLE_MS)location.replace('/?idle=1')}
+  setInterval(check,5000);
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)check()});
+})();
+</script>
 </body>
 </html>
 """
+HTML_TEMPLATE = HTML_TEMPLATE.replace("__IDLE_MS__", str(IDLE_TIMEOUT_SEC * 1000))
 
 
 # ════════════════════════════════════════════════════════

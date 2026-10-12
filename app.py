@@ -1,5 +1,5 @@
-import datetime, time, requests, threading
-from flask import Flask, request, redirect, render_template_string, jsonify
+import os, datetime, time, requests, threading, hmac, secrets
+from flask import Flask, request, redirect, render_template_string, jsonify, session as web_session
 from SmartApi.smartConnect import SmartConnect
 from SmartApi.smartWebSocketV2 import SmartWebSocketV2
 import pyotp
@@ -39,6 +39,19 @@ import logging
 # ═══════════════════════════════════════════════════════
 
 app = Flask(__name__)
+
+# ─── Dashboard PIN lock ──────────────────────────────────────────
+# Set DASHBOARD_PIN env var, or change the default below (4 digits).
+DASHBOARD_PIN   = os.environ.get("DASHBOARD_PIN", "7268")
+PIN_MAX_TRIES   = 5          # wrong attempts before lockout
+PIN_LOCKOUT_SEC = 60         # lockout duration
+app.secret_key  = secrets.token_hex(32)   # new key each restart → PIN asked again after restart
+# Own cookie name so this bot and your other bots on the same IP don't log each other out
+app.config["SESSION_COOKIE_NAME"] = "vwap_ema9_bot_session"
+pin_fails       = {"count": 0, "until": 0.0}
+
+if not (DASHBOARD_PIN.isdigit() and len(DASHBOARD_PIN) == 4):
+    raise SystemExit("DASHBOARD_PIN must be exactly 4 digits")
 
 # ─── Global State ───────────────────────────────────────
 WATCHLIST        = []
@@ -869,6 +882,93 @@ def on_open(wsapp):
         log(f"❌ Subscribe error: {e}")
 
 
+# ═══════════════════════════════════════════════════════════════
+#  PIN LOCK
+# ═══════════════════════════════════════════════════════════════
+PIN_HTML = """<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VWAP+EMA9 Bot — Locked</title>
+<style>
+:root{--bg:#04070d;--card:#090e18;--border:#162030;--accent:#f0b429;--red:#e74c3c;--text:#c8d8e8;--muted:#4a6070}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Consolas,monospace;background:var(--bg);color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+.box{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:28px 24px;width:100%;max-width:320px;text-align:center}
+h1{color:var(--accent);font-size:18px;margin-bottom:6px}
+.sub{color:var(--muted);font-size:12px;margin-bottom:20px}
+.dots{display:flex;justify-content:center;gap:14px;margin-bottom:18px}
+.dot{width:16px;height:16px;border-radius:50%;border:2px solid var(--accent)}
+.dot.on{background:var(--accent)}
+.err{color:var(--red);font-size:12px;min-height:16px;margin-bottom:12px}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.pad button{background:#0f1726;border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:22px;padding:14px 0;border-radius:10px;cursor:pointer}
+.pad button:active{background:#1a2638}
+.pad .fn{font-size:14px;color:var(--muted)}
+</style></head><body>
+<form class="box" method="post" action="/unlock" id="f">
+<h1>🔒 NIFTY VWAP+EMA9 Bot</h1><div class="sub">Enter 4-digit PIN</div>
+<div class="dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+<div class="err">__ERR__</div>
+<input type="hidden" name="pin" id="pin">
+<div class="pad">
+<button type="button">1</button><button type="button">2</button><button type="button">3</button>
+<button type="button">4</button><button type="button">5</button><button type="button">6</button>
+<button type="button">7</button><button type="button">8</button><button type="button">9</button>
+<button type="button" class="fn" data-k="clr">Clear</button><button type="button">0</button><button type="button" class="fn" data-k="del">⌫</button>
+</div></form>
+<script>
+let v='';const dots=[...document.querySelectorAll('.dot')];
+function draw(){dots.forEach((d,i)=>d.classList.toggle('on',i<v.length))}
+function press(k){if(k==='del')v=v.slice(0,-1);else if(k==='clr')v='';else if(/^[0-9]$/.test(k)&&v.length<4)v+=k;
+draw();if(v.length===4){document.getElementById('pin').value=v;document.getElementById('f').submit()}}
+document.querySelectorAll('.pad button').forEach(b=>b.onclick=()=>press(b.dataset.k||b.textContent));
+document.addEventListener('keydown',e=>{if(/^[0-9]$/.test(e.key))press(e.key);else if(e.key==='Backspace')press('del');else if(e.key==='Escape')press('clr')});
+</script></body></html>"""
+
+
+def pin_page(err=""):
+    return PIN_HTML.replace("__ERR__", err)
+
+
+@app.before_request
+def require_pin():
+    if request.endpoint == "unlock":
+        return None
+    if web_session.get("unlocked"):
+        return None
+    if request.path == "/data":
+        return jsonify({"locked": True}), 401
+    if request.method == "POST":
+        return redirect("/")
+    return pin_page()
+
+
+@app.route("/unlock", methods=["POST"])
+def unlock():
+    now = time.time()
+    if now < pin_fails["until"]:
+        return pin_page(f"Too many attempts — wait {int(pin_fails['until'] - now)}s")
+    pin = request.form.get("pin", "")
+    if hmac.compare_digest(pin, DASHBOARD_PIN):
+        pin_fails["count"] = 0
+        web_session.clear()
+        web_session["unlocked"] = True
+        log(f"🔓 Dashboard unlocked from {request.remote_addr}")
+        return redirect("/")
+    pin_fails["count"] += 1
+    log(f"⚠️ Wrong dashboard PIN from {request.remote_addr} ({pin_fails['count']}/{PIN_MAX_TRIES})")
+    if pin_fails["count"] >= PIN_MAX_TRIES:
+        pin_fails["count"] = 0
+        pin_fails["until"] = now + PIN_LOCKOUT_SEC
+        return pin_page(f"Too many attempts — locked for {PIN_LOCKOUT_SEC}s")
+    return pin_page("Wrong PIN")
+
+
+@app.route("/lock", methods=["POST"])
+def lock():
+    web_session.clear()
+    return redirect("/")
+
+
 # ════════════════════════════════════════════════════════
 #  FLASK ROUTES
 # ════════════════════════════════════════════════════════
@@ -1008,6 +1108,7 @@ HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html>
 <head>
+ <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <title>NIFTY VWAP+EMA9 Bot</title>
  <style>
    @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;700&display=swap');
@@ -1085,7 +1186,7 @@ HTML_TEMPLATE = """
      return 'log-info';
    }
    function refreshData(){
-     fetch('/data').then(r=>r.json()).then(d=>{
+     fetch('/data').then(r=>{if(r.status===401){location.reload();throw new Error('locked')}return r.json()}).then(d=>{
        const pnl=parseFloat(d.pnl)||0;
        const pelm=document.getElementById('pnl');
        pelm.innerText=(pnl>=0?'+':'')+'₹'+pnl.toFixed(0);
@@ -1128,7 +1229,7 @@ HTML_TEMPLATE = """
          const el=document.getElementById('ltp-'+sym);
          if(el) el.innerText=price.toFixed(2);
        });
-     });
+     }).catch(()=>{});
    }
    refreshData();
    setInterval(refreshData,1200);
@@ -1197,6 +1298,7 @@ HTML_TEMPLATE = """
        <form action="/start" method="post" style="margin:0"><button class="btn btn-start">▶ Start</button></form>
        <form action="/stop" method="post" style="margin:0"><button class="btn btn-stop">■ Stop</button></form>
        <form action="/reset_day" method="post" style="margin:0"><button class="btn btn-reset">↺ Reset Day</button></form>
+       <form action="/lock" method="post" style="margin:0"><button class="btn btn-reset">🔒 Lock</button></form>
      </div>
      <div class="toggle-wrap">
        <div>

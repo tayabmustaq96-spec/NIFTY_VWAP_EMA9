@@ -42,7 +42,7 @@ app = Flask(__name__)
 
 # ─── Dashboard PIN lock ──────────────────────────────────────────
 # Set DASHBOARD_PIN env var, or change the default below (4 digits).
-DASHBOARD_PIN   = os.environ.get("DASHBOARD_PIN", "7268")
+DASHBOARD_PIN   = os.environ.get("DASHBOARD_PIN")
 PIN_MAX_TRIES   = 5          # wrong attempts before lockout
 PIN_LOCKOUT_SEC = 60         # lockout duration
 IDLE_TIMEOUT_SEC = 300       # auto-lock after 5 min with no mouse/scroll/keys/touch
@@ -100,10 +100,10 @@ SL_POINTS     = 5.0   # NIFTY index points from entry spot
 TRAIL_POINTS  = 2.0   # after target hit, SL trails this many NIFTY points behind spot
 
 # ─── Config ─────────────────────────────────────────────
-API_KEY     = "S3rHAybK"
-CLIENT_ID   = "T28863"
-MPIN        = "7834"
-TOTP_SECRET = "SIPKSLQNOXJRI25GNU3WBU4OD4"
+API_KEY     = os.environ.get("API_KEY")
+CLIENT_ID   = os.environ.get("CLIENT_ID")
+MPIN        = os.environ.get("MPIN")
+TOTP_SECRET = os.environ.get("TOTP_SECRET")
 
 LOT_SIZE    = 65
 CAPITAL     = 100000
